@@ -134,6 +134,7 @@ func robotsTxt(base string) string {
 		"Disallow: /healthz",
 		"Disallow: /images/",
 		"Disallow: /index.html",
+		"Disallow: /subtitle/",
 		"Disallow: /thumb/",
 		"Disallow: /video/",
 		"",

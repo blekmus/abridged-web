@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../../lib/api";
-import type { Entry, EntryType } from "../../lib/types";
+import type { Entry, EntryType, Subtitle } from "../../lib/types";
 import { DescriptionBlock } from "../components/DescriptionBlock";
 import { InlineError } from "../components/InlineError";
 import { Thumbnail } from "../components/Thumbnail";
@@ -99,6 +99,8 @@ export function WatchPage({
 
   const episode = requestedEpisode ?? chooseEpisode(entry);
   const episodeTitle = episode.displayTitle || episode.videoTitle;
+  const subtitles = episode.subtitles ?? [];
+  const defaultSubtitleId = chooseDefaultSubtitleId(subtitles);
   const description = episode.description || entry.description;
   const episodeDate = formatEpisodeDate(episode.date);
   const browsePath =
@@ -121,7 +123,18 @@ export function WatchPage({
             src={episode.videoUrl}
             poster={episode.thumbnailUrl}
             ref={syncPlayerVolume}
-          />
+          >
+            {subtitles.map((subtitle) => (
+              <track
+                key={subtitle.id}
+                kind="subtitles"
+                src={subtitle.url}
+                srcLang={subtitle.language}
+                label={subtitle.label}
+                default={subtitle.id === defaultSubtitleId}
+              />
+            ))}
+          </video>
         </div>
 
         <div class="watch-layout">
@@ -229,6 +242,15 @@ export function WatchPage({
         </div>
       </div>
     </section>
+  );
+}
+
+// Forced tracks only translate on-screen text and foreign dialogue, so they
+// are shown by default when nothing is explicitly marked default.
+function chooseDefaultSubtitleId(subtitles: Subtitle[]): string | undefined {
+  return (
+    subtitles.find((subtitle) => subtitle.default)?.id ??
+    subtitles.find((subtitle) => subtitle.forced)?.id
   );
 }
 

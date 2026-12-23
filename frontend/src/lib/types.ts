@@ -16,6 +16,17 @@ export type Episode = {
   videoUrl: string;
   thumbnailUrl?: string;
   hasThumbnail: boolean;
+  subtitles?: Subtitle[];
+};
+
+// A WebVTT sidecar track served from /subtitle/:id.
+export type Subtitle = {
+  id: string;
+  language?: string;
+  label: string;
+  default?: boolean;
+  forced?: boolean;
+  url: string;
 };
 
 export type EpisodeCard = {

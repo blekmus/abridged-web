@@ -20,7 +20,7 @@ gave me motivation to build this. A site that would allow not only me, but other
 
 ## How It Works
 
-The app is a single Go binary that embeds a Vite/Preact frontend. At startup, the backend reads a JSON metadata file from the archive root and holds the catalogue in memory. It exposes a small set of JSON endpoints for browsing and per-series watch pages, and serves video and thumbnail files directly from the configured archive path via HTTP range requests.
+The app is a single Go binary that embeds a Vite/Preact frontend. At startup, the backend reads a JSON metadata file from the archive root and holds the catalogue in memory. It exposes a small set of JSON endpoints for browsing and per-series watch pages, and serves video, thumbnail, and WebVTT subtitle files directly from the configured archive path via HTTP range requests.
 
 The frontend is a single-page app compiled at build time and embedded into the binary via Go's embed package. In production, the backend serves it statically. In development, the frontend runs separately through Vite's dev server and proxies API calls to the Go process.
 
@@ -42,7 +42,7 @@ App-layer security headers (CSP, COOP, CORP, Permissions-Policy) live in `backen
 
 Set `PUBLIC_BASE_URL` in production so `robots.txt` and `sitemap.xml` use a stable absolute origin instead of relying on `Host`/`X-Forwarded-Proto`.
 
-Needs an archive directory accessible at runtime with `ARCHIVE_ROOT/.abridged-video-metadata.json` at its root, and read access to the videos, thumbnails, and metadata for the process user.
+Needs an archive directory accessible at runtime with `ARCHIVE_ROOT/.abridged-video-metadata.json` at its root, and read access to the videos, thumbnails, subtitles, and metadata for the process user.
  
 When running via Docker, the container runs as UID/GID `10001` — the mounted archive directory and metadata file both need to be readable by that user.
  

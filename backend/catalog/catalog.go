@@ -66,23 +66,36 @@ type EpisodeCard struct {
 }
 
 type Episode struct {
-	ID              string    `json:"id"`
-	EntryID         string    `json:"entryId"`
-	Label           string    `json:"label"`
-	VideoTitle      string    `json:"videoTitle"`
-	DisplayTitle    string    `json:"displayTitle"`
-	RawStem         string    `json:"rawStem"`
-	Kind            string    `json:"kind,omitempty"`
-	Number          string    `json:"number,omitempty"`
-	Description     string    `json:"description,omitempty"`
-	Date            string    `json:"date,omitempty"`
-	DurationSeconds int       `json:"durationSeconds"`
-	VideoURL        string    `json:"videoUrl"`
-	ThumbnailURL    string    `json:"thumbnailUrl,omitempty"`
-	HasThumbnail    bool      `json:"hasThumbnail"`
-	VideoPath       string    `json:"-"`
-	ThumbnailPath   string    `json:"-"`
-	AddedAt         time.Time `json:"-"`
+	ID              string     `json:"id"`
+	EntryID         string     `json:"entryId"`
+	Label           string     `json:"label"`
+	VideoTitle      string     `json:"videoTitle"`
+	DisplayTitle    string     `json:"displayTitle"`
+	RawStem         string     `json:"rawStem"`
+	Kind            string     `json:"kind,omitempty"`
+	Number          string     `json:"number,omitempty"`
+	Description     string     `json:"description,omitempty"`
+	Date            string     `json:"date,omitempty"`
+	DurationSeconds int        `json:"durationSeconds"`
+	VideoURL        string     `json:"videoUrl"`
+	ThumbnailURL    string     `json:"thumbnailUrl,omitempty"`
+	HasThumbnail    bool       `json:"hasThumbnail"`
+	Subtitles       []Subtitle `json:"subtitles,omitempty"`
+	VideoPath       string     `json:"-"`
+	ThumbnailPath   string     `json:"-"`
+	AddedAt         time.Time  `json:"-"`
+}
+
+// Subtitle is a WebVTT sidecar track for an episode, served from
+// /subtitle/:subtitleID.
+type Subtitle struct {
+	ID       string `json:"id"`
+	Language string `json:"language,omitempty"`
+	Label    string `json:"label"`
+	Default  bool   `json:"default,omitempty"`
+	Forced   bool   `json:"forced,omitempty"`
+	URL      string `json:"url"`
+	Path     string `json:"-"`
 }
 
 type EpisodeAsset struct {
@@ -94,14 +107,25 @@ type videoMetadata struct {
 	Description     string
 	Date            string
 	DurationSeconds int
+	Subtitles       []cachedSubtitle
 }
 
 type cachedVideoMetadata struct {
-	Size            int64  `json:"size"`
-	ModTimeUnixNano int64  `json:"modTimeUnixNano"`
-	Description     string `json:"description,omitempty"`
-	Date            string `json:"date,omitempty"`
-	DurationSeconds int    `json:"durationSeconds"`
+	Size            int64            `json:"size"`
+	ModTimeUnixNano int64            `json:"modTimeUnixNano"`
+	Description     string           `json:"description,omitempty"`
+	Date            string           `json:"date,omitempty"`
+	DurationSeconds int              `json:"durationSeconds"`
+	Subtitles       []cachedSubtitle `json:"subtitles,omitempty"`
+}
+
+// cachedSubtitle paths are relative to the archive root, like the item keys.
+type cachedSubtitle struct {
+	Path     string `json:"path"`
+	Language string `json:"language,omitempty"`
+	Label    string `json:"label,omitempty"`
+	Default  bool   `json:"default,omitempty"`
+	Forced   bool   `json:"forced,omitempty"`
 }
 
 type videoMetadataCacheFile struct {
@@ -150,6 +174,7 @@ type Library struct {
 	byType        map[EntryType][]Entry
 	byEntryID     map[string]Entry
 	byEpisodeID   map[string]EpisodeAsset
+	bySubtitleID  map[string]string
 	byCreatorSlug map[string][]Entry
 	recentlyAdded []RecentlyAddedItem
 	cacheTag      string
@@ -183,6 +208,7 @@ func Load(root string) (*Library, error) {
 		byType:        map[EntryType][]Entry{},
 		byEntryID:     map[string]Entry{},
 		byEpisodeID:   map[string]EpisodeAsset{},
+		bySubtitleID:  map[string]string{},
 		byCreatorSlug: map[string][]Entry{},
 	}
 
@@ -237,7 +263,7 @@ func (l *Library) CacheTag() string {
 // catalogueCacheVersion must be bumped whenever the shape of an API response
 // changes. Without it, a client holding a pre-deploy ETag would receive a 304
 // and keep using a response that the new frontend can no longer parse.
-const catalogueCacheVersion = 3
+const catalogueCacheVersion = 4
 
 // recentlyAdded is hashed separately because it depends on file times, which
 // the entry JSON does not carry.
@@ -493,6 +519,12 @@ func (l *Library) EpisodeAsset(episodeID string) (EpisodeAsset, bool) {
 	return asset, ok
 }
 
+// SubtitlePath returns the on-disk WebVTT file for a subtitle ID.
+func (l *Library) SubtitlePath(subtitleID string) (string, bool) {
+	subtitlePath, ok := l.bySubtitleID[subtitleID]
+	return subtitlePath, ok
+}
+
 func (l *Library) registerEntries(entryType EntryType, entries []Entry) {
 	l.byType[entryType] = append(l.byType[entryType], entries...)
 	l.all = append(l.all, entries...)
@@ -503,6 +535,9 @@ func (l *Library) registerEntries(entryType EntryType, entries []Entry) {
 			l.byEpisodeID[episode.ID] = EpisodeAsset{
 				VideoPath:     episode.VideoPath,
 				ThumbnailPath: episode.ThumbnailPath,
+			}
+			for _, subtitle := range episode.Subtitles {
+				l.bySubtitleID[subtitle.ID] = subtitle.Path
 			}
 		}
 	}
@@ -670,6 +705,7 @@ func (l *Library) scanSingleRelease(entryPath, entryID string, entryType EntryTy
 			VideoURL:        "/video/" + episodeID,
 			ThumbnailURL:    thumbnailURL,
 			HasThumbnail:    thumbnailURL != "",
+			Subtitles:       l.resolveSubtitles(episodeID, metadata.Subtitles),
 			VideoPath:       videoPath,
 			ThumbnailPath:   thumbPath,
 			AddedAt:         fileModTime(videoPath),
@@ -721,6 +757,7 @@ func (l *Library) scanSeries(entryPath, entryID string) ([]episodeRecord, error)
 				VideoURL:        "/video/" + episodeID,
 				ThumbnailURL:    thumbnailURL,
 				HasThumbnail:    thumbnailURL != "",
+				Subtitles:       l.resolveSubtitles(episodeID, metadata.Subtitles),
 				VideoPath:       videoPath,
 				ThumbnailPath:   thumbPath,
 				AddedAt:         fileModTime(videoPath),
@@ -1045,7 +1082,82 @@ func (m cachedVideoMetadata) metadata() videoMetadata {
 		Description:     m.Description,
 		Date:            m.Date,
 		DurationSeconds: m.DurationSeconds,
+		Subtitles:       m.Subtitles,
 	}
+}
+
+// resolveSubtitles turns metadata subtitle records into servable tracks. Only
+// WebVTT files that exist inside the archive root are kept, since browsers
+// only render VTT through <track>.
+func (l *Library) resolveSubtitles(episodeID string, records []cachedSubtitle) []Subtitle {
+	if len(records) == 0 {
+		return nil
+	}
+
+	subtitles := make([]Subtitle, 0, len(records))
+	seen := make(map[string]bool, len(records))
+	for index, record := range records {
+		subtitlePath, ok := l.subtitleFilePath(record.Path)
+		if !ok {
+			slog.Warn("catalog skipped subtitle", "episode_id", episodeID, "path", record.Path)
+			continue
+		}
+		if seen[subtitlePath] {
+			continue
+		}
+		seen[subtitlePath] = true
+
+		subtitleID := stableID(episodeID, "subtitle", metadataRelativeKey(l.root, subtitlePath))
+		subtitles = append(subtitles, Subtitle{
+			ID:       subtitleID,
+			Language: strings.TrimSpace(record.Language),
+			Label:    subtitleLabel(record, index),
+			Default:  record.Default,
+			Forced:   record.Forced,
+			URL:      "/subtitle/" + subtitleID,
+			Path:     subtitlePath,
+		})
+	}
+
+	if len(subtitles) == 0 {
+		return nil
+	}
+	return subtitles
+}
+
+func (l *Library) subtitleFilePath(recordPath string) (string, bool) {
+	if !strings.EqualFold(filepath.Ext(recordPath), ".vtt") {
+		return "", false
+	}
+
+	// Try the alias with any host prefix trimmed first, then the key as
+	// written, mirroring how video keys are matched.
+	aliases := metadataKeyAliases(recordPath)
+	for index := len(aliases) - 1; index >= 0; index-- {
+		alias := aliases[index]
+		if alias == "" {
+			continue
+		}
+		candidate := filepath.Join(l.root, filepath.FromSlash(alias))
+		relative, err := filepath.Rel(l.root, candidate)
+		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+func subtitleLabel(record cachedSubtitle, index int) string {
+	if label := strings.TrimSpace(record.Label); label != "" {
+		return label
+	}
+	if language := strings.TrimSpace(record.Language); language != "" {
+		return language
+	}
+	return fmt.Sprintf("Subtitles %d", index+1)
 }
 
 func (l *Library) readVideoMetadata(videoPath string) videoMetadata {

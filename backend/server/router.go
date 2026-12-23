@@ -60,6 +60,7 @@ func NewRouter(library *catalog.Library, options Options) (*gin.Engine, error) {
 	router.GET("/api/search", server.handleSearch)
 	router.GET("/video/:assetID", server.handleVideo)
 	router.GET("/thumb/:assetID", server.handleThumb)
+	router.GET("/subtitle/:subtitleID", server.handleSubtitle)
 
 	appHandler, err := newSPAHandler(options.ServeFromDisk)
 	if err != nil {
@@ -236,6 +237,36 @@ func (s *appServer) handleThumb(c *gin.Context) {
 	c.Header("Content-Type", contentType)
 	c.Header("Etag", fileETag(info))
 	http.ServeContent(c.Writer, c.Request, filepath.Base(asset.ThumbnailPath), info.ModTime(), file)
+}
+
+func (s *appServer) handleSubtitle(c *gin.Context) {
+	subtitleID := c.Param("subtitleID")
+	subtitlePath, ok := s.library.SubtitlePath(subtitleID)
+	if !ok {
+		setNoStore(c)
+		c.Status(http.StatusNotFound)
+		return
+	}
+
+	file, err := os.Open(subtitlePath)
+	if err != nil {
+		slog.Error("open subtitle failed", "request_id", requestID(c), "subtitle_id", subtitleID, "err", err)
+		abortRequest(c, http.StatusInternalServerError, "subtitle unavailable")
+		return
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		slog.Error("stat subtitle failed", "request_id", requestID(c), "subtitle_id", subtitleID, "err", err)
+		abortRequest(c, http.StatusInternalServerError, "subtitle unavailable")
+		return
+	}
+
+	c.Header("Cache-Control", subtitleCacheControl)
+	c.Header("Content-Type", "text/vtt; charset=utf-8")
+	c.Header("Etag", fileETag(info))
+	http.ServeContent(c.Writer, c.Request, filepath.Base(subtitlePath), info.ModTime(), file)
 }
 
 type spaHandler struct {

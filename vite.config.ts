@@ -17,6 +17,7 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": "http://localhost:8080",
+      "/subtitle": "http://localhost:8080",
       "/thumb": "http://localhost:8080",
       "/video": "http://localhost:8080",
     },

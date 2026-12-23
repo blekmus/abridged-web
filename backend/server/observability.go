@@ -116,7 +116,7 @@ func requestLogger() gin.HandlerFunc {
 }
 
 func isQuietAssetPath(requestPath string) bool {
-	for _, prefix := range []string{"/assets/", "/audio/", "/fonts/", "/images/", "/thumb/", "/video/"} {
+	for _, prefix := range []string{"/assets/", "/audio/", "/fonts/", "/images/", "/subtitle/", "/thumb/", "/video/"} {
 		if strings.HasPrefix(requestPath, prefix) {
 			return true
 		}

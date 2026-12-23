@@ -251,6 +251,45 @@ func TestAPIAndMediaCacheHeaders(t *testing.T) {
 	}
 }
 
+func TestSubtitleServing(t *testing.T) {
+	library := loadTestLibrary(t)
+	router, err := NewRouter(library, Options{AppEnv: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entry, ok := library.Entry(library.CatalogResponse().Series[0].ID)
+	if !ok {
+		t.Fatal("entry was not registered")
+	}
+	subtitles := entry.Episodes[0].Subtitles
+	if len(subtitles) != 1 {
+		t.Fatalf("len(Subtitles) = %d, want 1", len(subtitles))
+	}
+	if len(entry.Episodes[1].Subtitles) != 0 {
+		t.Fatalf("episode 2 Subtitles = %v, want none", entry.Episodes[1].Subtitles)
+	}
+
+	response := serveRouter(t, router, subtitles[0].URL, nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("subtitle status = %d, want %d", response.Code, http.StatusOK)
+	}
+	if got := response.Header().Get("Content-Type"); got != "text/vtt; charset=utf-8" {
+		t.Fatalf("subtitle Content-Type = %q, want text/vtt; charset=utf-8", got)
+	}
+	if got := response.Header().Get("Cache-Control"); got != subtitleCacheControl {
+		t.Fatalf("subtitle Cache-Control = %q, want %q", got, subtitleCacheControl)
+	}
+	if got := response.Body.String(); got != "WEBVTT\n" {
+		t.Fatalf("subtitle body = %q, want WEBVTT", got)
+	}
+
+	missing := serveRouter(t, router, "/subtitle/missing", nil)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing subtitle status = %d, want %d", missing.Code, http.StatusNotFound)
+	}
+}
+
 func TestUnknownAPIPathReturnsNotFound(t *testing.T) {
 	library := loadTestLibrary(t)
 	router, err := NewRouter(library, Options{AppEnv: "test"})
@@ -322,10 +361,23 @@ func loadTestLibrary(t *testing.T) *catalog.Library {
 	if err := os.WriteFile(filepath.Join(entryPath, "Episode 2 - Next.webp"), []byte("thumb-bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(entryPath, "Episode 1 - Start.0.eng.vtt"), []byte("WEBVTT\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	metadata, err := json.Marshal(map[string]any{
 		"version": 2,
-		"items":   map[string]any{},
+		"items": map[string]any{
+			"Series/[Creator] Show/Episode 1 - Start.mp4": map[string]any{
+				"size":            len("video-bytes"),
+				"durationSeconds": 60,
+				"subtitles": []map[string]any{{
+					"path":     "Series/[Creator] Show/Episode 1 - Start.0.eng.vtt",
+					"language": "eng",
+					"label":    "English",
+				}},
+			},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

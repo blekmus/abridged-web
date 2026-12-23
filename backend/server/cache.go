@@ -28,6 +28,7 @@ const (
 	// cache chunks during playback.
 	videoCacheControl     = "public, max-age=3600, must-revalidate"
 	thumbnailCacheControl = "public, max-age=3600, must-revalidate"
+	subtitleCacheControl  = "public, max-age=3600, must-revalidate"
 
 	// JSON responses revalidate on every request. They are small and a 304 is
 	// much cheaper than serving data that changed after a restart.

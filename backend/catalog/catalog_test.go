@@ -166,6 +166,72 @@ func TestVideoMetadataCacheAcceptsMatchingSizeWithChangedModTime(t *testing.T) {
 	}
 }
 
+func TestLoadResolvesSubtitles(t *testing.T) {
+	root := t.TempDir()
+	entryPath := filepath.Join(root, "Series", "[Creator] Show")
+	if err := os.MkdirAll(entryPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"Episode 1 - Start.mp4":         "video",
+		"Episode 1 - Start.0.eng.vtt":   "WEBVTT\n",
+		"Episode 1 - Start.1.jpn.vtt":   "WEBVTT\n",
+		"Episode 1 - Start.2.eng.ass":   "[Script Info]\n",
+		"Episode 1 - Start.3.spa.vtt.x": "nope",
+	} {
+		if err := os.WriteFile(filepath.Join(entryPath, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeMetadataCacheFile(t, root, map[string]cachedVideoMetadata{
+		"Series/[Creator] Show/Episode 1 - Start.mp4": {
+			Size: int64(len("video")),
+			Subtitles: []cachedSubtitle{
+				{Path: "Series/[Creator] Show/Episode 1 - Start.0.eng.vtt", Language: "eng", Label: "English", Default: true},
+				// Host-absolute paths resolve through the category alias.
+				{Path: "/mnt/archive/Series/[Creator] Show/Episode 1 - Start.1.jpn.vtt", Language: "jpn", Forced: true},
+				{Path: "Series/[Creator] Show/Episode 1 - Start.2.eng.ass", Language: "eng"},
+				{Path: "Series/[Creator] Show/Missing.vtt", Language: "eng"},
+				// Paths escaping the archive root are rejected.
+				{Path: "../outside.vtt", Language: "eng"},
+			},
+		},
+	})
+
+	lib, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := lib.Entry(lib.CatalogResponse().Series[0].ID)
+	if !ok {
+		t.Fatal("entry was not registered")
+	}
+	subtitles := entry.Episodes[0].Subtitles
+	if len(subtitles) != 2 {
+		t.Fatalf("len(Subtitles) = %d, want 2: %+v", len(subtitles), subtitles)
+	}
+
+	english := subtitles[0]
+	if english.Label != "English" || english.Language != "eng" || !english.Default || english.Forced {
+		t.Fatalf("english subtitle = %+v", english)
+	}
+	if english.URL != "/subtitle/"+english.ID {
+		t.Fatalf("english URL = %q, want /subtitle/%s", english.URL, english.ID)
+	}
+	if got, ok := lib.SubtitlePath(english.ID); !ok || got != filepath.Join(entryPath, "Episode 1 - Start.0.eng.vtt") {
+		t.Fatalf("SubtitlePath = %q, %v", got, ok)
+	}
+
+	japanese := subtitles[1]
+	if japanese.Label != "jpn" || !japanese.Forced {
+		t.Fatalf("japanese subtitle = %+v, want label fallback to language", japanese)
+	}
+	if japanese.ID == english.ID {
+		t.Fatal("subtitle IDs collide")
+	}
+}
+
 func writeMetadataCacheFile(t *testing.T, root string, items map[string]cachedVideoMetadata) {
 	t.Helper()
 	if items == nil {
