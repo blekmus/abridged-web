@@ -63,6 +63,8 @@ Runs on `http://localhost:8080`.
  
 ### Development
  
+Starting from a fresh clone? [readme-local-setup.md](readme-local-setup.md) covers installing, building and making a test video library.
+
 Frontend and backend run separately in two terminals:
  
 ```sh
