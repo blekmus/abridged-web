@@ -70,8 +70,10 @@ bun run dev
 ```
  
 ```sh
-go run .
+ARCHIVE_ROOT="/path/to/archive" go run .
 ```
+
+The server doesn't load `.env` files, so set variables in the shell. `.env.example` lists them all.
 
 ### Building
  
